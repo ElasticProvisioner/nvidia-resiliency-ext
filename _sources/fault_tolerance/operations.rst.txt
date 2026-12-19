@@ -21,8 +21,11 @@ The job-controller sends it each cycle's start and end: the file is written when
 the cycle starts and rewritten with ``cycle_end_time`` when it ends. A record holds
 the job ID, attempt, cycle number, start and end times, the cycle's log file, the
 active and standby nodes, the active launchers' group ranks, and ``end_report``.
-``cycle_end_time`` stays empty when the control host is killed before the cycle
-ends. ``--standalone`` runs no cycle analyzer and writes no records.
+A cycle whose end the cycle analyzer did not receive from the job-controller (for
+example, the job-controller was killed) keeps an empty ``cycle_end_time``, except
+the last cycle: the cycle analyzer writes its own stop time there.
+``cycle_end_time`` stays empty when the whole control host is killed.
+``--standalone`` runs no cycle analyzer and writes no records.
 
 Cycle end reports
 ^^^^^^^^^^^^^^^^^
@@ -31,15 +34,20 @@ With ``--ft-cycle-info-dir``, each launcher also reports how the cycle ended on 
 node, and the cycle analyzer writes the job-wide summary to the record's
 ``end_report``:
 
-* ``end_reason``: ``CycleEndReasonWorkerCompleted`` when every launcher completed,
-  otherwise the end reason of the first launcher that observed the end.
+* ``end_reason``: ``CycleEndReasonWorkerCompleted`` when every launcher that reported
+  completed, otherwise the end reason of the first launcher that observed the end (its
+  workers failed or were stopped). It is concluded from every report received, including
+  those ``launcher_end_reports`` leaves out.
 * ``first_detected_timestamp`` and ``first_detected_nodes``: when, and on which
   nodes (Slurm range format), the end was first observed.
-* ``launcher_end_reports``: the 256 earliest launchers' reports, sorted by detection
-  time, each with ``node_id`` (the short host name, as in ``active_nodes``, with
-  ``_<pid>`` appended when ``NVRX_ENABLE_MULTI_LAUNCHERS_PER_NODE`` is set),
-  ``end_reason``, ``detected_timestamp``, and ``exit_details`` (the failed or stopped workers, with rank monitor timeouts and
-  sections). Launchers that only followed a peer's restart are omitted.
+* ``launcher_end_reports``: the reports of the 256 earliest launchers, sorted by
+  detection time, leaving out launchers that only followed a peer's restart. Each has
+  ``node_id`` (the short host name, as in ``active_nodes``, with ``_<pid>`` appended when
+  ``NVRX_ENABLE_MULTI_LAUNCHERS_PER_NODE`` is set), ``end_reason``, ``detected_timestamp``,
+  and ``exit_details`` (the failed or stopped workers, with rank monitor timeouts and
+  sections). In a cycle where some launchers completed before the end
+  was observed elsewhere, ``first_detected_nodes`` come after them in the list, and on
+  jobs with more than 256 launchers can be left out of it.
 
 The end reasons are ``CycleEndReasonWorkerCompleted``, ``CycleEndReasonWorkerFailed``,
 ``CycleEndReasonWorkerTerminatedDueToPeer``,
